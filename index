@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control Escolar Educación Especial · Región Laguna</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- MODAL DE CONEXIÓN GOOGLE SHEETS -->
+  <div id="modalSheets" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">Conectar Google Sheets (Solo Lectura)</h3>
+        <button onclick="cerrarModalSheets()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+      </div>
+      <p class="text-sm text-slate-600 mb-3">
+        Pega la URL de tu archivo <strong>REGISTROS USAER Y CAM GENERAL</strong> (compartido como <em>Cualquier persona con el enlace → Lector</em>). No modifica ni borra tu Apps Script actual.
+      </p>
+      <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">URL de Google Sheets</label>
+      <input id="inputSheetsUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/..."
+        class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none mb-3" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Nombre de pestaña (opcional)</label>
+          <input id="inputSheetName" type="text" value="CONCENTRADO"
+            class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex items-end">
+          <button onclick="sincronizarGoogleSheets()" id="btnSyncSheets"
+            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-4 rounded-xl text-sm transition shadow-sm">
+            Sincronizar ahora
+          </button>
+        </div>
+      </div>
+      <div id="sheetsStatus" class="text-xs text-slate-500 bg-slate-100 p-3 rounded-xl">
+        Estado: Listo para conectar o trabajar con captura local / importación CSV.
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PLANTILLA / MAESTROS Y ESCUELAS DEL CENTRO -->
+  <div id="modalPlantilla" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-slate-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">Catálogo de Personal y Escuelas del Centro</h3>
+          <p id="plantillaCentroLabel" class="text-xs text-slate-500"></p>
+        </div>
+        <button onclick="cerrarModalPlantilla()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <h4 class="text-xs font-bold uppercase text-indigo-700 mb-2">Personal Docente Asignado</h4>
+          <div class="flex gap-2 mb-3">
+            <input id="nuevoMaestroInput" type="text" placeholder="NOMBRE(S) APELLIDOS"
+              class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg uppercase" />
+            <button onclick="agregarMaestroCentro()" class="bg-indigo-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-700">Agregar</button>
+          </div>
+          <ul id="listaMaestrosCentro" class="space-y-1.5 text-xs max-h-60 overflow-y-auto"></ul>
+        </div>
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <h4 class="text-xs font-bold uppercase text-emerald-700 mb-2">Escuelas / Servicios Atendidos</h4>
+          <div class="flex gap-2 mb-3">
+            <input id="nuevaEscuelaInput" type="text" placeholder="NOMBRE OFICIAL DE LA ESCUELA"
+              class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg uppercase" />
+            <button onclick="agregarEscuelaCentro()" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-emerald-700">Agregar</button>
+          </div>
+          <ul id="listaEscuelasCentro" class="space-y-1.5 text-xs max-h-60 overflow-y-auto"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA SUPERIOR -->
+  <header class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <span class="inline-block text-[11px] font-bold tracking-wider uppercase bg-indigo-500/20 text-indigo-200 px-2.5 py-0.5 rounded-full border border-indigo-400/30 mb-1">
+          Educación Especial · Región Laguna
+        </span>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Control Escolar USAER / CAM</h1>
+        <p class="text-xs text-slate-300">Cálculo automático de Sexo y Edad por CURP · Ordenamiento oficial y exportación 19 columnas</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="bg-white/10 border border-white/15 rounded-xl px-3 py-1.5 flex items-center gap-2">
+          <label for="fechaCorte" class="text-xs text-indigo-200 font-semibold whitespace-nowrap">Edad al día:</label>
+          <input id="fechaCorte" type="date" value="2026-11-26" onchange="recalcularTodasEdades()"
+            class="bg-slate-900/80 text-white text-xs font-semibold px-2 py-1 rounded-lg border border-white/20 outline-none focus:border-indigo-400" />
+        </div>
+
+        <button onclick="abrirModalSheets()"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+          <span>Conectar Google Sheets</span>
+        </button>
+
+        <label class="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl cursor-pointer transition border border-white/15">
+          <span>Subir CSV</span>
+          <input type="file" accept=".csv" onchange="importarCSVLocal(event)" class="hidden" />
+        </label>
+
+        <button onclick="exportarExcel19()"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow transition">
+          Descargar Excel (19 col.)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- FILTROS DE ZONA / CENTRO / ESCUELA / MAESTRO -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">1. Zona Escolar</label>
+          <select id="filtroZona" onchange="onCambioZona()"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-indigo-500 outline-none">
+            <option value="">Todas las Zonas</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">2. Centro / Clave CCT</label>
+          <select id="filtroClave" onchange="onCambioCentro()"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-indigo-500 outline-none">
+            <option value="">Selecciona un Centro...</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">3. Escuela</label>
+          <select id="filtroEscuela" onchange="renderTabla()"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-indigo-500 outline-none">
+            <option value="">Todas las escuelas del centro</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">4. Maestro(a) de Apoyo</label>
+          <select id="filtroMaestro" onchange="renderTabla()"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-indigo-500 outline-none">
+            <option value="">Todos los maestros del centro</option>
+          </select>
+        </div>
+
+        <div class="flex flex-col justify-end">
+          <button onclick="abrirModalPlantilla()" id="btnPlantillaCentro" disabled
+            class="w-full py-2 px-3 rounded-xl text-xs font-bold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            Editar Maestros / Escuelas
+          </button>
+        </div>
+      </div>
+
+      <!-- TARJETAS DE RESUMEN -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100">
+        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase">Total Alumnos</div>
+          <div id="statTotal" class="text-2xl font-extrabold text-slate-900 tabular-nums">0</div>
+        </div>
+        <div class="bg-blue-50/70 rounded-xl p-3 border border-blue-200/70">
+          <div class="text-[11px] font-semibold text-blue-700 uppercase">Hombres (H)</div>
+          <div id="statHombres" class="text-2xl font-extrabold text-blue-900 tabular-nums">0</div>
+        </div>
+        <div class="bg-pink-50/70 rounded-xl p-3 border border-pink-200/70">
+          <div class="text-[11px] font-semibold text-pink-700 uppercase">Mujeres (M)</div>
+          <div id="statMujeres" class="text-2xl font-extrabold text-pink-900 tabular-nums">0</div>
+        </div>
+        <div class="bg-emerald-50/70 rounded-xl p-3 border border-emerald-200/70">
+          <div class="text-[11px] font-semibold text-emerald-700 uppercase">Escuelas en Vista</div>
+          <div id="statEscuelas" class="text-2xl font-extrabold text-emerald-900 tabular-nums">0</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FORMULARIO DE CAPTURA RÁPIDA -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-bold text-slate-900 uppercase tracking-wide">Agregar / Editar Registro de Alumno</h2>
+        <span id="badgeCurpInfo" class="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg">
+          Escribe o pega el CURP para calcular Sexo y Edad automáticamente
+        </span>
+      </div>
+
+      <form id="formAlumno" onsubmit="guardarAlumno(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <input type="hidden" id="editIndex" value="-1" />
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nivel *</label>
+          <select id="fNivel" required class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white">
+            <option value="PREESCOLAR">PREESCOLAR</option>
+            <option value="PRIMARIA" selected>PRIMARIA</option>
+            <option value="SECUNDARIA">SECUNDARIA</option>
+            <option value="LABORAL">LABORAL</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Grado / Taller *</label>
+          <input id="fGrado" type="text" required placeholder="Ej. 1RO, 2DO, 3RO, CARPINTERIA"
+            class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs uppercase font-semibold" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nombre del Alumno (Apellidos Nombre) *</label>
+          <input id="fNombre" type="text" required placeholder="APELLIDO PATERNO MATERNO NOMBRE(S)"
+            class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs uppercase font-semibold" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">CURP (18 caracteres) *</label>
+          <input id="fCurp" type="text" maxlength="18" required oninput="procesarCurpFormulario()"
+            placeholder="AAAA000000HDFRRR00"
+            class="w-full px-2.5 py-2 border border-indigo-300 bg-indigo-50/30 rounded-xl text-xs uppercase font-mono font-bold tracking-wider" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Sexo (Auto)</label>
+          <input id="fSexo" type="text" readonly placeholder="H / M"
+            class="w-full px-2.5 py-2 border border-slate-200 bg-slate-100 rounded-xl text-xs font-bold text-center" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-1">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">D</label>
+            <input id="fDia" type="text" readonly class="w-full px-1.5 py-2 border border-slate-200 bg-slate-100 rounded-xl text-xs font-bold text-center" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">M</label>
+            <input id="fMes" type="text" readonly class="w-full px-1.5 py-2 border border-slate-200 bg-slate-100 rounded-xl text-xs font-bold text-center" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">A</label>
+            <input id="fAnio" type="text" readonly class="w-full px-1.5 py-2 border border-slate-200 bg-slate-100 rounded-xl text-xs font-bold text-center" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Edad (I)</label>
+          <input id="fEdad" type="text" readonly placeholder="Años"
+            class="w-full px-2.5 py-2 border border-emerald-200 bg-emerald-50 rounded-xl text-xs font-extrabold text-emerald-800 text-center" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Condición *</label>
+          <select id="fCondicion" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white">
+            <option value="TEA">TEA</option>
+            <option value="DI">DI</option>
+            <option value="TDAH">TDAH</option>
+            <option value="DSA">DSA</option>
+            <option value="DSC">DSC</option>
+            <option value="DSCO">DSCO</option>
+            <option value="DMO">DMO</option>
+            <option value="DM">DM</option>
+            <option value="DME">DME</option>
+            <option value="BV">BV</option>
+            <option value="CEG">CEG</option>
+            <option value="HP">HP</option>
+            <option value="SO">SO</option>
+            <option value="ASI">ASI</option>
+            <option value="ASC">ASC</option>
+            <option value="ASA">ASA</option>
+            <option value="ASS">ASS</option>
+            <option value="ASP">ASP</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nombre de la Escuela *</label>
+          <select id="fEscuela" required class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white">
+            <option value="">Selecciona centro primero...</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Maestro(a) de Apoyo *</label>
+          <select id="fMaestro" required class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-semibold bg-white">
+            <option value="">Selecciona centro primero...</option>
+          </select>
+        </div>
+
+        <div class="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div class="flex items-center gap-2">
+            <input id="fF" type="text" placeholder="Col. F" class="w-20 px-2 py-1.5 border border-slate-300 rounded-lg text-xs uppercase" />
+            <input id="fSF" type="text" placeholder="S.F" class="w-20 px-2 py-1.5 border border-slate-300 rounded-lg text-xs uppercase" />
+            <input id="fPNP" type="text" placeholder="P/NP" class="w-20 px-2 py-1.5 border border-slate-300 rounded-lg text-xs uppercase" />
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="limpiarFormulario()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+              Limpiar
+            </button>
+            <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
+              Guardar Alumno
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- TABLA DE REGISTROS (19 COLUMNAS) -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="text-xs font-bold text-slate-700 uppercase">
+          Listado Ordenado (Grado/Taller → Hombres → Mujeres → Alfabético · NP independiente por escuela)
+        </div>
+        <input id="busquedaTexto" type="text" oninput="renderTabla()" placeholder="Buscar por nombre o CURP..."
+          class="px-3 py-1.5 border border-slate-300 rounded-xl text-xs w-full sm:w-64 outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 uppercase text-[10px] font-bold border-b border-slate-200">
+              <th class="py-2.5 px-2">NP</th>
+              <th class="py-2.5 px-2">Zona</th>
+              <th class="py-2.5 px-2">Centro</th>
+              <th class="py-2.5 px-2">Clave</th>
+              <th class="py-2.5 px-2">Nivel</th>
+              <th class="py-2.5 px-2">Grado/Taller</th>
+              <th class="py-2.5 px-2">Nombre del alumno</th>
+              <th class="py-2.5 px-2">CURP</th>
+              <th class="py-2.5 px-2 text-center">Sexo</th>
+              <th class="py-2.5 px-2 text-center">D</th>
+              <th class="py-2.5 px-2 text-center">M</th>
+              <th class="py-2.5 px-2 text-center">A</th>
+              <th class="py-2.5 px-2 text-center">I (Edad)</th>
+              <th class="py-2.5 px-2">Cond.</th>
+              <th class="py-2.5 px-2">Escuela</th>
+              <th class="py-2.5 px-2">Maestro(a) de Apoyo</th>
+              <th class="py-2.5 px-2 text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tablaAlumnos" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // CATÁLOGO OFICIAL EXTRAÍDO DE REGISTROS USAER Y CAM GENERAL (4 ZONAS Y TODOS LOS CCT)
+    const CATALOGO_BASE = {
+      "10FUA0018M": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 18", maestros: ["CECILIA ADRIANA RODRIGUEZ ZARATE", "ERIKA IDALY BARRIOS GODINEZ", "FABIOLA ACOSTA HERNANDEZ", "GRISELDA GARCIA REYES", "LAURA LORENA MEZA TRINIDAD", "MARIA GUADALUPE SANCHEZ CORTES", "MARIBEL MÉNDEZ DIAZ DE LEÓN", "MARÍA DE JESÚS ADAME ALARCÓN", "PERLA LIZETH DOMINGUEZ CHAVEZ"], escuelas: ["JARDIN DE NIÑOS ESTATAL GUADALUPE VICTORIA", "ESC. PRIM. ESTATAL CONSTITUCIÓN 1917", "ESC. PRIM. ESTATAL GUADALUPE VICTORIA", "ESC. PRIM. ESTATAL POETISA ADELA AYALA", "ESC. PRIM. ESTATAL PROFA. MARIANA LEÓN DE CHÁVEZ", "ESC. PRIM. ESTATAL PROFR. BRUNO MARTINEZ", "ESC. PRIM. FEDERAL GRAL. EMILIANO ZAPATA", "ESC. PRIM. FEDERAL PDTE. ADOLFO LOPEZ MATEOS", "ESC. PRIM. FEDERAL SOLIDARIDAD"] },
+      "10FUA0019L": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 19", maestros: ["CAROL AYLIN MORALES AVALOS", "FRANCISCO J. PARTIDA MURILLO", "JAQUELENE RAMOS AVILA", "JUAN JOSE PAREDES RAMIREZ", "JULIO ALBERTO HERNANDEZ VAZQUEZ", "KARLA VALERIA RODRIGUEZ HERNANDEZ", "MARISELA JARAMILLO LOPEZ", "MULLER ROSADO FERNANDEZ", "PAOLA CHAVEZ PUENTE", "ROSA ELENA GORDILLO ARGUELLES"], escuelas: ["BRUNO MARTINEZ", "FELIPE ANGELES T.V.", "FRANCISCO VILLA", "JOSE VASCONCELOS", "JUSTO SIERRA", "LAZARO CARDENAS DEL RIO", "LUIS DONALDO COLOSIO", "MINERVA MARTINEZ", "SECUNDARIA TECNICA 54", "VICENTE BALANDRAN"] },
+      "10FUA0020A": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 20", maestros: ["ALEJANDRA YOSSELIN DIAZ DOMINGUEZ", "EMMA LUZ GUERRERO CISNEROS", "ESMERALDA GUADALUPE RUEDA ADAME", "IRMA SELENE GARCIA VAZQUEZ", "MARIA CLAUDIA BARRON FRAIRE", "MARIA GUADALUPE GARZA ROMAN", "MARIA GUADALUPE LOZANO FAVILA", "SURISADDAI LUNA AGUILAR"], escuelas: ["1 JARDIN DE NIÑOS LEE DE FOREST", "1 JARDIN DE NIÑOS MANO AMIGA", "2 JARDIN DE NIÑOS FRANCISCO SARABIA", "4 ESCUELA PRIMARIA NIÑOS HÉROES DE CHAPULTEPEC T.M.", "5 ESCUELA PRIMARIA JUAN ESCUTIA T.M.", "6 PRIMARIA DR. HÉCTOR MAYAGOITIA DOMINGUEZ", "7 PRIMARIA INDEPENDENCIA T.M.", "8 PRIMARIA JOSE REBOLLO ACOSTA", "9 PRIMARIA LIBERTAD UNIVERSAL"] },
+      "10FUA0022Z": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 22", maestros: ["ALICIA ESTEFANÍA RANGEL ARÁMBULA", "ALICIA YARELI LÓPEZ MENDOZA", "ALMA JAZMIN CARVAJAL SALINAS", "JOEL VARELA GARCÍA", "LESLIE SOFIA PÉREZ SÁNCHEZ", "MIGUEL ESQUIVEL RAMÍREZ", "MIGUEL ÁNGEL VILLARREAL CASTILLO", "PATRICIA JAHEL CARDOZA NAVARRETE", "SONIA TORRES MARTÍNEZ", "THELMA YASMIN BALDERAS REYES"], escuelas: ["PREESCOLAR FEDERAL FRIDA KAHLO T.V.", "PRIM. ESTATAL 18 DE MARZO T.V.", "PRIM. ESTATAL CONSTITUCIÓN DE 1917 T.V.", "PRIM. FEDERAL GRAL. EMILIANO ZAPATA T.V.", "PRIM. FEDERAL JUAN ESCUTIA T.V.", "PRIM. FEDERAL VICENTE GUERRERO T.V.", "PRIM. FEDERAL INDEPENDENCIA T.V.", "PRIM. FEDERAL NIÑOS HÉROES DE CHAPULTEPEC", "PRIMARIA FEDERAL GRAL. FRANCISCO VILLA", "SECUNDARIA FEDERAL VENUSTIANO CARRANZA T.V."] },
+      "10FUA0030H": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 30", maestros: ["ALICIA YARELI LOPEZ MENDOZA", "ANA CLAUDIA RENTERIA MOLINA", "ARGENTINA VAZQUEZ GUILLEN", "DINA CASTILLO PEÑA", "JESUS GUERRERO HUERTA", "LOURDES AMALIA ANGUIANO SIFUENTES", "MIGUEL ESQUIVEL RAMIREZ", "ROSA AMALIA SIFUENTES RODRIGUEZ", "SANDRA LUZ REYES GUTIERREZ"], escuelas: ["ESCUELA PRIMARIA ESTATAL 18 DE MARZO A", "ESCUELA PRIMARIA ESTATAL 18 DE MARZO B", "ESCUELA PRIMARIA ESTATAL ANTONIO CASO", "ESCUELA PRIMARIA ESTATAL EMILIO CARRANZA", "ESCUELA PRIMARIA ESTATAL FRANCISCO SARABIA", "ESCUELA PRIMARIA ESTATAL MIGUEL HIDALGO", "ESCUELA PRIMARIA FEDERAL FORD 11", "JARDIN DE NIÑOS 18 DE MARZO A", "JARDIN DE NIÑOS ESTATAL 18 DE MARZO B", "JARDIN DE NIÑOS ESTATAL CLUB DE LEONES"] },
+      "10FUA0032F": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 32", maestros: ["ALEJANDRA TREJO ROBLES", "AZUCENA LOPEZ MARTINEZ", "IRMA RAMIREZ MASCORRO", "JOSE FELIX BUSTAMANTE ROMERO", "KARLA VANESSA FRAIRE RAMIREZ", "MA. MARGARITA RAMIREZ MEDINA", "MARIA GUADALUPE HERNANDEZ DONES", "MARIANA CHACON HERNANDEZ", "VLADIMIR MORENO ALVARADO"], escuelas: ["JARDIN DE NIÑOS NUEVO AMANECER", "PRIM. CUAUHTEMOC", "PRIM. GENERAL FRANCISCO VILLA", "PRIM. GLORIA Z DE DUPRE CENICEROS", "PRIM. IGNACIO MANUEL ALTAMIRANO", "PRIM. JOSE VASCONCELOS", "PRIM. LAZARO CARDENAS DEL RIO", "PRIM. PROFESORA MINERVA MARTINEZ", "PRIM. RICARDO FLORES MAGON"] },
+      "10FUA0062Z": { zona: "ZONA 1 LAG", centro: "U.S.A.E.R No. 62", maestros: ["CLAUDIA SILVA DE LA FUENTE", "MARIA DEL ROSARIO VAZQUEZ ADAME", "MARIA MAYELA RODRIGUEZ VALDEZ", "SULEIRA PALAFOX NEGRETE", "YADIRA RIOS ARENAS", "ZOILA ESPERANZA JIMENEZ CORCHADO"], escuelas: ["HEROES ANONIMOS", "JOSE VASCONCELOS", "PROFA. MARIA DOLORES CAMPILLO RINCON", "SANTIAGO LAVIN CUADRA", "TECNICA FRANCISCO ZARCO No. 80", "TECNICA JAIME TORRES BODET No.68", "VENUSTIANO CARRANZA"] },
+
+      "10DML0007F": { zona: "ZONA 2 LAG", centro: "C.A.M. CREE", maestros: ["ALEJANDRA ESCALERA MENDEZ", "ALONSO RIVERA HERNANDEZ", "ANA MARIA MIRELES SAUCEDO", "JORGE LUIS LEDEZMA TELLO", "LORENZO GALINDO MUÑOZ", "MARIA ANTONIA REYES SILVA", "MARIA DEL ROCIO DE LA TORRE HERNANDEZ", "MARIA DEL ROSARIO LARA HERNANDEZ", "PATRICIA SARÍAH MACÍAS GUTIÉRREZ", "PERLA ANAHI MIER FLORES", "SAGRARIO MARTINEZ MARROQUIN", "SELENE LIZETH NUÑEZ GARCIA", "STEPHANIE ELIZABETH VILLARREAL RANGEL"], escuelas: ["CENTRO DE ATENCION MULTIPLE CREE"] },
+      "10DML0028S": { zona: "ZONA 2 LAG", centro: "C.A.M. LABORAL", maestros: ["ANA LUISA GONZALEZ HIDROGO", "CARLOS ALBERTO TAPIA FLORES", "ELISA MENDEZ AGÜERO", "FRANCISCO JAVIER ZAPATA FLORES", "JOSE AGUSTIN NAVA QUIROZ", "JOSE MANUEL LUNA CANALES", "NADIA SANCHEZ SANTANA", "VICTOR JAVIER MARTINEZ HERNANDEZ"], escuelas: ["CAM LABORAL"] },
+      "10FUA0023Y": { zona: "ZONA 2 LAG", centro: "U.S.A.E.R No. 23", maestros: ["ALEXIS MAGDIEL ONTIVEROS FRANCO", "ASTRID KASSANDRA GÓMEZ ÁVILA", "BRISA DEL MAR FRAUSTO MORONES", "MARIANO MALDONADO GARDEA", "SERVANDO ALBA BLANCO", "SILVIA MARINE HERNANDEZ GARCIA"], escuelas: ["DOLORES CORREA ZAPATA T.V.", "ESCUELA PRIMARIA ESTATAL PROFR. RAFAEL VALENZUELA T.V.", "PRIMARIA FEDERAL NIÑOS HEROES", "PRIMARIA FERNANDO MONTES DE OCA TV", "PRIMARIA FRANCISCO GOMEZ PALACIO", "SECUNDARIA JOSEFA ORTIZ DE DOMINGUEZ"] },
+      "10FUA0024X": { zona: "ZONA 2 LAG", centro: "U.S.A.E.R No. 24", maestros: ["ALMA DELIA RIVAS RAMIREZ", "ALMA GUADALUPE NUÑEZ MACIAS", "BLANCA LORENA DE LA CRUZ SANCHEZ", "EVELYN IRAIS MARTINEZ LUEVANO", "FATIMA CECILIA GARCIA ALONZO", "LESLIE SOFIA PEREZ SANCHEZ", "MIREYA LIZETH ARIAS GAYTAN", "NOHEMI ANGELICA CUAN DIAZ", "ROSALINDA PALACIOS VILLA"], escuelas: ["ESCUELA PRIMARIA 20 DE NOVIEMBRE", "ESCUELA PRIMARIA CENTENARIO DE ZAPATA", "ESCUELA PRIMARIA GENERAL IGNACIO ZARAGOZA", "ESCUELA PRIMARIA JOSE MARIA MORELOS", "ESCUELA PRIMARIA LIC. BENITO JUAREZ", "ESCUELA PRIMARIA LIC. FRANCISCO GOMEZ PALACIO", "ESCUELA PRIMARIA PROFR. RAFAEL VALENZUELA", "ESCUELA PRIMARIA PROFRA EULALIA DE LA HOYA ENRIQUEZ", "J.N. CLUB ROTARIO"] },
+      "10FUA0035C": { zona: "ZONA 2 LAG", centro: "U.S.A.E.R No. 35", maestros: ["LIC. BLANCA NAYELI SILVA ARROYO", "LIC. FERNANDA ISABEL HERNÁNDEZ IBARRA", "LIC. INGRID AZALEA GUTIÉRREZ JIMENEZ", "LIC. MA TERESA RODRÍGUEZ CASTRO", "LIC. MA. GUADALUPE ARCINIEGA OROZCO", "LIC. MA. HERLINDA VILLEGAS LUNA", "LIC. NALLELI COVARRUBIAS ARAUJO"], escuelas: ["ESCUELA PRIMARIA ESTATAL FCO. ZARCO A", "ESCUELA PRIMARIA ESTATAL FCO. ZARCO B", "ESCUELA PRIMARIA ESTATAL JOSE MARIA IGLESIAS", "ESCUELA PRIMARIA FEDERAL AMADO NERVO", "ESCUELA PRIMARIA FEDERAL GRAL. FRANCISCO VILLA", "ESCUELA PRIMARIA FEDERAL GUADALUPE VICTORIA", "ESCUELA PRIMARIA FEDERAL LEONA VICARIO", "ESCUELA PRIMARIA FEDERAL PROFR. RAFAEL RAMIREZ CASTAÑEDA", "ESCUELA PRIMARIA FEDERAL REVOLUCIÓN"] },
+      "10FUA0048G": { zona: "ZONA 2 LAG", centro: "U.S.A.E.R No. 48", maestros: ["LIC. ALBERTO ORONA IBARRA", "LIC. ALMA NELY PINTO ESQUIVEL", "LIC. ANA GUADALUPE CASILLAS ZUBIRIA", "LIC. BERSALIDIA OLIVARES VÁZQUEZ", "LIC. BLANCA LISSET REYES QUIÑONES", "LIC. BRENDA KRISTEL RAMIREZ SIFUENTES", "LIC. JAIME DE LARA GOMEZ", "LIC. JUAN CARLOS FLORES FRANCO", "LIC. JUDITH GONZALEZ CHAVEZ"], escuelas: ["J.N. BERTHA VON GLUMMER", "J.N. JUSTO SIERRA MENDEZ", "PRIMARIA FEDERAL ANDRES QUINTANA ROO", "PRIMARIA FEDERAL AÑO DE JUAREZ", "PRIMARIA FEDERAL DR. GUSTAVO BAZ PRADA", "PRIMARIA FEDERAL FELIPE CARRILLO PUERTO", "PRIMARIA FEDERAL FRANCISCO VILLA", "PRIMARIA FEDERAL GRAL. JESUS AGUSTIN CASTRO", "PRIMARIA FEDERAL JOSE REVUELTAS", "PRIMARIA FEDERAL JOSEFA ORTIZ DE DOMINGUEZ"] },
+      "10FUA0064Y": { zona: "ZONA 2 LAG", centro: "U.S.A.E.R No. 64", maestros: ["ALMA ROSA CONTRERAS GOMEZ", "ANA PAOLA MENDOZA MARES", "DELIA PALOMA HERNÁNDEZ HINOJOSA", "DIANA CRISTINA CRUZ DE SANTIAGO", "EDITH GONZALEZ REYES", "ELIZABETH CRUZ LÓPEZ", "GERMAN DE LA CERDA ANTUNEZ", "MA. DE LOURDES CHAVARRÍA GÓMEZ", "MARIA CRISTINA VARGAS OCHOA", "MARIA GUADALUPE FACIO MACIEL"], escuelas: ["ESCUELA PRIMARIA FEDERAL PROFRA. EVA SÁMANO DE LÓPEZ MATEOS", "ESCUELA PRIMARIA FEDERAL ADELA AYALA", "ESCUELA PRIMARIA FEDERAL DOLORES CORREA ZAPATA", "ESCUELA PRIMARIA FEDERAL DURANGO", "ESCUELA PRIMARIA FEDERAL FERROCARRILES NACIONALES", "ESCUELA PRIMARIA FEDERAL LIC. MARINO CASTILLO NAJERA", "ESCUELA PRIMARIA FEDERAL PROFR. MANUEL CHAIREZ MARTINEZ", "GENERAL FRANCISCO VILLA", "JARDÍN DE NIÑOS SOR JUANA INÉS DE LA CRUZ", "SECUNDARIA GENERAL JOSEFA ORTIZ DE DOMINGUEZ"] },
+
+      "10DML0018L": { zona: "ZONA 3 LAG", centro: "C.A.M. 18 L", maestros: ["ALBA NYDIA RIOS ANTUNEZ", "ALMA CAROLINA ADAME DIAZ", "CATALINA GARCIA ALVARADO", "IBET MICHEL MALDONADO RIVERA", "LILIANA REBOLLO LOPEZ", "MARIA FERNANDA PALOS SIMENTAL", "MARIA LIZETH YANAI MAZUCA CARRILLO", "MARTIN GERARDO ESPARZA GONZALEZ", "MONICA ALEJANDRA HERNANDEZ LOPEZ", "MONSERRAT LOPEZ TORRES", "PERLA SUSANA MARTINEZ MACIAS"], escuelas: ["C.A.M. MARGARITA MAZA DE JUÁREZ"] },
+      "10DML0029R": { zona: "ZONA 3 LAG", centro: "C.A.M. 29R", maestros: ["CESAR GABRIEL ALMANZA ORONA", "GRACIELA ORDOÑEZ GUERRERO", "JORGE RUVALCABA RODRIGUEZ", "MARICARMEN ROJAS CHAVEZ", "YURIRIA IRENE ROJAS SALDIVAR", "GENARO GUTIERREZ RUIZ"], escuelas: ["C.A.M. MARGARITA MAZA DE JUAREZ"] },
+      "10FUA0053S": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 18", maestros: ["ALEJANDRA CATALINA QUIROZ PULIDO", "CRISTINA ARCINIEGA OROZCO", "J. LUIS JAVIER VAZQUEZ ORTIZ", "MARTHA ISELA MOLINA CENICEROS", "MARTHA MARGARITA FRAIRE AVALOS", "PATRICIA SEGOVIA MUÑOZ", "RAQUEL HERNÁNDEZ PARADA", "ROCIO ANABEL ALVARADO LOPEZ", "ROSA CARMINA ZAPATA RAMOS", "YADIRA ESPERANZA TOSTADO GARCIA"], escuelas: ["PRIMARIA 16 DE SEPTIEMBRE", "PRIMARIA CINCO DE MAYO", "PRIMARIA CUAUHTEMOC", "PRIMARIA GUADALUPE VICTORIA", "PRIMARIA JESUS RIVERA", "PRIMARIA MELCHOR OCAMPO", "PRIMARIA ÁLVARO OBREGÓN", "SECUNDARIA IGNACIO COMONFORT", "SECUNDARIA JOSÉ SANTOS VALDÉS"] },
+      "10FUA0025W": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 25", maestros: ["LIC. CINTHIA YEDID RODRIGUEZ VARGAS", "LIC. ELIDA SARAI GALINDO ARMIJO", "LIC. KAREN GUADALUPE MEDRANO DE LA CRUZ", "LIC. MARTIN GUERRERO ANGULO", "LIC. MIRIAM SORIANO SANTOYO", "LIC. RUBEN GARCIA PEREZ", "MTRO. LUIS EMERSON JR CONTRERAS CEPEDA", "PROFRA. MARIA GUADALUPE ENRIQUEZ JUAREZ"], escuelas: ["PRIM. ESTATAL EUGENIO AGUIRRE BENAVIDES T.V.", "PRIM. ESTATAL MARTIRES DE CHICAGO T.V.", "PRIM. FEDERAL FANNY ANITUA T.V.", "PRIM. FEDERAL FRANCISCO I. MADERO", "PRIM. FEDERAL JUSTO SIERRA T.V.", "PRIM. FEDERAL MIGUEL HIDALGO Y COSTILLA T.V.", "SEC. ESTATAL RAIMUNDO ENRIQUEZ SALAS T.V.", "SEC. FEDERAL RICARDO FLORES MAGON T.V."] },
+      "10FUA0026V": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 26", maestros: ["LIC. HEIDY ANAHI AMARO FLORES", "LIC. BLANCA ISELA ALVARADO VELA", "LIC. DANIA PAOLA CASTAÑEDA CASTELLANO", "LIC. ERIK FABIAN HERNANDEZ URIBE", "LIC. GEORGINA GARCIA FLORES", "LIC. ISRAEL CASTAÑEDA TORRES", "LIC. JULIETA VAZQUEZ ORTIZ", "LIC. MAYRA KARINA QUIÑONES BLANCO", "LIC. SANTA ROSALINA MARTINEZ PINTO"], escuelas: ["PREESC. FRANCISCO SARABIA T.M", "PRIM. CARLOS JONGUITUD BARRIOS T.M.", "PRIM. FRANCISCO VILLA T.M.", "PRIM. LAZARO CARDENAS DEL RIO T.M.", "PRIMARIA ESTATAL NIÑOS HEROES T.M.", "PRIMARIA MANUEL JOSE OTHON T.M.", "SECUNDARIA FEDERAL 22 DE SEPTIEMBRE T.M.", "SECUNDARIA GENERAL MELQUIADES CAMPOS ESQUIVEL T.M.", "SECUNDARIA GENERAL RAFAEL RAMIREZ CASTAÑEDA"] },
+      "10FUA0027U": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 27", maestros: ["LIC. ADRIAN HERNANDEZ BRISEÑO", "LIC. ALEJANDRA SANDOVAL SANCHEZ", "LIC. BRENDA ROXANA LOPEZ CARMONA", "LIC. CLAUDIA RODARTE AMADOR", "LIC. FRANCISCO MARTINEZ GUTIERREZ", "LIC. LIDIA NICARAGUA FRAYRE GARCIA", "LIC. MANUELA RABELO REYES", "LIC. PERLA SELENE LLAMAS GONZALEZ", "LIC. RUBEN GARCIA PEREZ", "LIC. XOCHITL DIAZ ANTONIO"], escuelas: ["JARDIN DE NIÑOS ESTATAL SEBASTIAN LERDO DE TEJADA", "JARDIN DE NIÑOS FEDERAL JOSE MARIA MORELOS", "JARDIN DE NIÑOS FEDERAL ROSARIO CASTELLANOS", "PRIMARIA ESTATAL BENITO JUAREZ", "PRIMARIA ESTATAL FRANCISCO SARABIA", "PRIMARIA FEDERAL FRANCISCO VILLA", "PRIMARIA FEDERAL JOSE RAMON VALDEZ", "PRIMARIA FEDERAL JUSTO SIERRA", "PRIMARIA FEDERAL PRESIDENTE JUAREZ", "SECUNDARIA FEDERAL RICARDO FLORES MAGON"] },
+      "10FUA0028T": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 28", maestros: ["ALMA VERONICA ANTUNEZ AGUILAR", "ANA LIZETH PEREZ MUÑOZ", "CRISTIAN IVAN SEGOVIA HERRERA", "L.E.E. YESENIA RIOS ADRIANO", "LIC. CLAUDIA VALENZUELA VILLEGAS", "LIC. REBECA AIDE MENDEZ VAZQUEZ", "LUZ FABIOLA LUNA LOPEZ", "RAFAEL CASTILLO BALDERAS", "TALHIA ERENDIRA ANTUNEZ GALVAN", "YADIRA SIFUENTES RODRIGUEZ"], escuelas: ["ESCUELA PRIMARIA AQUILES SERDAN", "ESCUELA PRIMARIA JOSE MARTI", "PRIMARIA FEDERAL 15 DE NOVIEMBRE", "PRIMARIA FEDERAL J. MA. MORELOS Y P.", "PRIMARIA FEDERAL JESUS BETANCOURT", "PRIMARIA FEDERAL MIGUEL LOPEZ", "PRIMARIA FRANCISCO J. MINA", "PRIMARIA ÁNGELA PERALTA", "SECUNDARIA J. MA. MORELOS Y P"] },
+      "10FUA0029S": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 29", maestros: ["LIC. ABIGAIL CONCEPCION SILVESTRE ROMERO", "LIC. AURORA LIZETH MARTINEZ GARCIA", "LIC. CRISTINA BECERRA CARRILLO", "LIC. ELIDA CASTILLO RAZO", "LIC. KARINA SORAYA VILLALPANDO ORONA", "LIC. ROSA RIVAS MURILLO", "LIC. YAHAIRA CHAVARRIA GARCIA"], escuelas: ["PRIM. FED. ANDRES QUINTANA ROO T.V.", "PRIM. FED. DR. GUSTAVO BAZ PRADA T.V.", "PRIM. FED. GRAL. JESUS AGUSTIN CASTRO T.V.", "PRIM. FED. GRAL. NICOLAS FERNANDEZ T.V.", "PRIM. FED. JOSE REVUELTAS T.V.", "PRIM. FED. SILVESTRE REVUELTAS T.V.", "SEC. TEC. #52 JOSE SANTOS VALDEZ T.V."] },
+      "10FUA0080P": { zona: "ZONA 3 LAG", centro: "U.S.A.E.R No. 80P", maestros: ["AURORA GPE MARTINEZ RODRIGUEZ", "CARLOS ENRIQUE SALCIDO PORTILLO", "CLARA LIZETTE CORREA PEÑA", "EMMA CATALINA MEDRANO DE LA CRUZ", "KAREN GISEL ALVARADO CARDOZA", "PERLA GPE RAMOS APARICIO", "YAJAIRA GONZALEZ GURROLA"], escuelas: ["J DE N ROSAS DE LA INFANCIA", "J DE N. LEV VIGOSTKY", "J DE N. LIC BENITO JUAREZ", "J. DE N. ARMANDO LIST ARZUVIDE", "J. DE N. ENRIQUE GONZALEZ MARTINEZ", "J. DE N. IGNACIO LOPEZ RAYON", "J. DE N. JOSE REVUELTAS", "J. DE N. LEONARDO DA VINCI", "J.DE N. PIPILA", "RAMON LÓPEZ VELARDE"] },
+
+      "10DML0010T": { zona: "ZONA 4 LAG", centro: "C.A.M. TLAHUALILO", maestros: ["ANGELICA DIANEY LIRA RODRIGUEZ", "BRISANET PAOLA PASCUAL SORIA", "FATIMA ELIZABETH MARTINEZ ESPINOZA", "GISELLE YALIHTZA ROSALES GAYTAN", "HILDA SANCHEZ JARAMILLO", "LETICIA CAMACHO ACOSTA", "MARIA FERNANDA REYES SORIA"], escuelas: ["CAM TLAHUALILO", "BASILIO BADILLO", "CARLOS MARX", "HEROE DE NACOZARI", "LIC. GUSTAVO DIAZ ORDAZ", "SEC. GRAL. LAZARO CARDENAS DEL RIO", "VICENTE GUERRERO"] },
+      "10FUA0021Z": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 21", maestros: ["ELIDA GONZALEZ NORIZ", "GABRIELA MARISOL APARICIO PEREZ", "JAIME ROSEYON CARRILLO", "JANNETTE ITZELL BARBOZA", "JOSE LUIS VELAZQUEZ SALDAÑA", "LILIA MENDEZ ESPINOZA", "LUZ ELENA CISNEROS RODRIGUEZ", "MARTHA MATILDE SOTO TAPIA", "MELINA ARISBETH CARRILLO REYNA", "ROSALBA MENDEZ CASTRELLON"], escuelas: ["ESC. PRIM. GRAL. LAZARO CARDENAS", "PRIM. FED. 10 DE MAYO", "PRIM. FED. 28 DE OCTUBRE", "PRIM. FED. EMILIANO ZAPATA", "PRIM. FED. FCO. GLZ. BOCANEGRA", "PRIM. FED. FCO. I. MADERO", "PRIM. FED. GRAL. FCO. SARABIA", "PRIM. FED. MEXICO", "PRIM. FED. VICENTE GUERRERO (CUBA)", "PRIM. FED. VICENTE GUERRERO (LUJAN)"] },
+      "10FUA0033E": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 33", maestros: ["ADRIANA CISNEROS ORNELAS", "BRENDA LIZBETH GUTIERREZ MARIN", "DEITSY J. SILVA MIRANDA", "ERIKA E. DE LOS SANTOS CASTAÑEDA", "FAVIOLA PEREZ RODRIGUEZ", "GABRIEL A. FAVILA LUNA", "JAQUELINE SAENZ VALDEZ", "MARIA TERESA MACIAS RETANA"], escuelas: ["ESC. PRIMARIA FEDERAL 18 DE MARZO", "ESC. PRIMARIA FEDERAL 15 DE SEPTIEMBRE", "ESC. PRIMARIA FEDERAL DISTRIBUIDORES NISSAN No. 71", "ESC. PRIMARIA FEDERAL FERNANDO MONTES DE OCA", "ESC. PRIMARIA FEDERAL JOSE VASCONCELOS", "ESC. PRIMARIA FEDERAL MEXICO", "ESC. PRIMARIA FEDERAL PROFR. GREGORIO TORRES QUINTERO", "ESC. PRIMARIA FEDERAL VICENTE SUAREZ"] },
+      "10FUA0060B": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 60", maestros: ["ALEJANDRA PEREZ ARTEAGA", "ALMA ROCIO RODRIGUEZ SOTO", "ALMA ROSA SANDOVAL VASQUEZ", "ANGÉLICA CANDELAS LÓPEZ DE LARA", "JULIA CRISTINA SALAS MALDONADO", "LUIS ALBERTO LUNA SOLIS", "MARTHA BEATRIZ PADILLA CERDA", "MARTHA HAIDÉ MARTÍNEZ RENDÓN"], escuelas: ["DOÑA JOSEFA ORTIZ DE DOMINGUEZ", "ESCUELA FELIPE ANGELES", "ESCUELA LA ESPERANZA", "ESCUELA LUIS DONALDO COLOSIO", "JUSTO SIERRA", "LÁZARO CÁRDENAS", "PREESCOLAR MELCHOR OCAMPO", "PRIMARIA SORJUANA INES DE LA CRUZ", "SENTIMIENTOS DE LA NACION"] },
+      "10FUA0061A": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 61", maestros: ["ARACELI CISNEROS VALDEZ", "ATENAS SINAÍ SALAZAR ENRÍQUEZ", "DIANA YADIRA REYNA SILVA", "EGLA NYDIA VALENZUELA HERNÁNDEZ", "FABIOLA ASUNCIÓN PERALES VARGAS", "KARLA LORENA CARRILLO GALLARDO", "MARÍA DE LOS ANGELES ESQUIVEL HERNÁNDEZ", "MARÍA VIOLETA DE SANTIAGO GÓMEZ", "TANIA LOAMMI NAJERA MONTES", "VIRIDIANA LOPEZ BLANCARTE"], escuelas: ["PRIMARIA FEDERAL 13 DE MARZO T.M.", "PRIMARIA FEDERAL 14 DE NOVIEMBRE T.M.", "PRIMARIA FEDERAL 18 DE MARZO T.M", "PRIMARIA FEDERAL 20 DE AGOSTO T.M.", "PRIMARIA FEDERAL GREGORIO A. GARCIA T.M.", "PRIMARIA FEDERAL GUADALUPE VICTORIA T.M.", "PRIMARIA FEDERAL JOSÉ MA. MORELOS T.M.", "PRIMARIA FEDERAL NICOLÁS BRAVO T.M.", "PRIMARIA FEDERAL PRIMERO DE MAYO T.M.", "SECUNDARIA TÉCNICA No.34 RICARDO FLORES MAGÓN T.M."] },
+      "10FUA0063Z": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 63", maestros: ["ALONDRA DENISSE ONTIVEROS", "L.I.E. EIMI LIZETH CARDOZA VAZQUEZ", "L.I.E. GABRIEL ALANIS VILLANUEVA", "LESLIEE YANETH ESCOBEDO GONZALEZ", "MARIA GUADALUPE OROZCO CHAVEZ", "PRISCILA RIVERA GARCIA"], escuelas: ["BENITO JUAREZ", "GUADALUPE VICTORIA", "MIGUEL HIDALGO", "PRIMARIA ESTATAL FRANCISCO I. MADERO", "PRIMARIA FRANCISCO SARABIA", "PRIMARIA GRAL DOMINGO ARRIETA", "PRIMARIA GRAL. LAZARO CARDENAS DEL RIO", "PRIMARIA GUADALUPE VICTORIA", "PRIMARIA TIERRA Y LIBERTAD"] },
+      "10FUA0081O": { zona: "ZONA 4 LAG", centro: "U.S.A.E.R No. 81O", maestros: ["ALEJANDRA NOHEMI HERNÁNDEZ MURGUÍA", "ERNESTINA SANDOVAL CUEVAS", "JOSÉ LUIS RUBIO BENITEZ", "KARLA VALERIA RODRÍGUEZ HERNÁNDEZ"], escuelas: ["E.S.T. #75 TEODORO AGUILAR BERMEA", "FRANCISCO GÓMEZ PALACIO", "FRANCISCO J. MUJICA", "JARDIN DE NIÑOS CARRUSEL", "JOSÉ SANTOS VALDEZ", "PRIMARIA ESTATAL CLUB DE LEONES"] }
+    };
+
+    let catalogo = JSON.parse(localStorage.getItem('ee_catalogo_v2')) || JSON.parse(JSON.stringify(CATALOGO_BASE));
+    let registros = JSON.parse(localStorage.getItem('ee_registros_v2')) || [];
+
+    function guardarStorage() {
+      localStorage.setItem('ee_catalogo_v2', JSON.stringify(catalogo));
+      localStorage.setItem('ee_registros_v2', JSON.stringify(registros));
+    }
+
+    // CÁLCULO AUTOMÁTICO DE SEXO (CARÁCTER 11) Y EDAD A FECHA DE CORTE DESDE CURP
+    function analizarCurp(curpRaw, fechaCorteStr) {
+      const curp = (curpRaw || '').toUpperCase().trim();
+      const res = { valido: false, sexo: '', dia: '', mes: '', anio: '', edad: '' };
+      if (curp.length < 11) return res;
+
+      const c11 = curp.charAt(10);
+      if (c11 === 'H' || c11 === 'M') res.sexo = c11;
+
+      const yyStr = curp.substring(4, 6);
+      const mmStr = curp.substring(6, 8);
+      const ddStr = curp.substring(8, 10);
+
+      if (/^\d{6}$/.test(yyStr + mmStr + ddStr)) {
+        const yy = parseInt(yyStr, 10);
+        const mm = parseInt(mmStr, 10);
+        const dd = parseInt(ddStr, 10);
+
+        const corte = fechaCorteStr ? new Date(fechaCorteStr + 'T12:00:00') : new Date();
+        const anioCorte = corte.getFullYear();
+        const yyCorte = anioCorte % 100;
+        const fullYear = yy <= yyCorte ? 2000 + yy : 1900 + yy;
+
+        const fechaNac = new Date(fullYear, mm - 1, dd);
+        if (fechaNac.getFullYear() === fullYear && fechaNac.getMonth() === mm - 1 && fechaNac.getDate() === dd) {
+          res.valido = true;
+          res.dia = String(dd).padStart(2, '0');
+          res.mes = String(mm).padStart(2, '0');
+          res.anio = String(fullYear);
+
+          let edad = anioCorte - fullYear;
+          const mDiff = (corte.getMonth() + 1) - mm;
+          if (mDiff < 0 || (mDiff === 0 && corte.getDate() < dd)) {
+            edad--;
+          }
+          res.edad = edad >= 0 ? String(edad) : '0';
+        }
+      }
+      return res;
+    }
+
+    function procesarCurpFormulario() {
+      const curp = document.getElementById('fCurp').value;
+      const corte = document.getElementById('fechaCorte').value;
+      const info = analizarCurp(curp, corte);
+      document.getElementById('fSexo').value = info.sexo;
+      document.getElementById('fDia').value = info.dia;
+      document.getElementById('fMes').value = info.mes;
+      document.getElementById('fAnio').value = info.anio;
+      document.getElementById('fEdad').value = info.edad;
+
+      const badge = document.getElementById('badgeCurpInfo');
+      if (info.valido && info.sexo) {
+        badge.textContent = `CURP válida · ${info.sexo === 'H' ? 'HOMBRE' : 'MUJER'} · Nac. ${info.dia}/${info.mes}/${info.anio} · ${info.edad} años`;
+        badge.className = 'text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg';
+      } else {
+        badge.textContent = 'Escribe o pega el CURP (18 caracteres) para calcular Sexo y Edad';
+        badge.className = 'text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg';
+      }
+    }
+
+    function recalcularTodasEdades() {
+      const corte = document.getElementById('fechaCorte').value;
+      registros = registros.map(r => {
+        const info = analizarCurp(r.curp, corte);
+        if (info.valido) {
+          r.sexo = info.sexo || r.sexo;
+          r.d = info.dia;
+          r.m = info.mes;
+          r.a = info.anio;
+          r.i = info.edad;
+        }
+        return r;
+      });
+      procesarCurpFormulario();
+      guardarStorage();
+      renderTabla();
+    }
+
+    // INICIALIZACIÓN DE SELECTORES
+    function initSelectores() {
+      const zonas = [...new Set(Object.values(catalogo).map(c => c.zona))].sort();
+      const selZona = document.getElementById('filtroZona');
+      selZona.innerHTML = '<option value="">Todas las Zonas</option>' +
+        zonas.map(z => `<option value="${z}">${z}</option>`).join('');
+      actualizarSelectCentros();
+    }
+
+    function onCambioZona() {
+      actualizarSelectCentros();
+      onCambioCentro();
+    }
+
+    function actualizarSelectCentros() {
+      const zona = document.getElementById('filtroZona').value;
+      const selClave = document.getElementById('filtroClave');
+      const entries = Object.entries(catalogo)
+        .filter(([_, v]) => !zona || v.zona === zona)
+        .sort((a, b) => a[1].centro.localeCompare(b[1].centro));
+
+      selClave.innerHTML = '<option value="">Selecciona un Centro...</option>' +
+        entries.map(([k, v]) => `<option value="${k}">${v.centro} (${k})</option>`).join('');
+    }
+
+    function onCambioCentro() {
+      const clave = document.getElementById('filtroClave').value;
+      const btnPlantilla = document.getElementById('btnPlantillaCentro');
+      const selEscuela = document.getElementById('filtroEscuela');
+      const selMaestro = document.getElementById('filtroMaestro');
+      const fEscuela = document.getElementById('fEscuela');
+      const fMaestro = document.getElementById('fMaestro');
+
+      if (!clave || !catalogo[clave]) {
+        btnPlantilla.disabled = true;
+        selEscuela.innerHTML = '<option value="">Todas las escuelas del centro</option>';
+        selMaestro.innerHTML = '<option value="">Todos los maestros del centro</option>';
+        fEscuela.innerHTML = '<option value="">Selecciona centro arriba...</option>';
+        fMaestro.innerHTML = '<option value="">Selecciona centro arriba...</option>';
+        renderTabla();
+        return;
+      }
+
+      btnPlantilla.disabled = false;
+      const info = catalogo[clave];
+      const escOpts = info.escuelas.map(e => `<option value="${e}">${e}</option>`).join('');
+      const maeOpts = info.maestros.map(m => `<option value="${m}">${m}</option>`).join('');
+
+      selEscuela.innerHTML = '<option value="">Todas las escuelas del centro</option>' + escOpts;
+      selMaestro.innerHTML = '<option value="">Todos los maestros del centro</option>' + maeOpts;
+      fEscuela.innerHTML = escOpts || '<option value="">Sin escuelas registradas</option>';
+      fMaestro.innerHTML = maeOpts || '<option value="">Sin maestros registrados</option>';
+      renderTabla();
+    }
+
+    // GUARDAR ALUMNO
+    function guardarAlumno(e) {
+      e.preventDefault();
+      const clave = document.getElementById('filtroClave').value;
+      if (!clave || !catalogo[clave]) {
+        alert('Primero selecciona un Centro / Clave CCT en el filtro superior.');
+        return;
+      }
+
+      const curp = document.getElementById('fCurp').value.toUpperCase().trim();
+      const info = analizarCurp(curp, document.getElementById('fechaCorte').value);
+      if (!info.valido || !info.sexo) {
+        alert('El CURP ingresado no tiene una fecha o sexo válido en los caracteres 5 al 11.');
+        return;
+      }
+
+      const reg = {
+        zona: catalogo[clave].zona,
+        centro: catalogo[clave].centro,
+        clave: clave,
+        nivel: document.getElementById('fNivel').value.toUpperCase().trim(),
+        grado: document.getElementById('fGrado').value.toUpperCase().trim(),
+        nombre: document.getElementById('fNombre').value.toUpperCase().trim(),
+        curp: curp,
+        sexo: info.sexo,
+        d: info.dia,
+        m: info.mes,
+        a: info.anio,
+        i: info.edad,
+        f: document.getElementById('fF').value.toUpperCase().trim(),
+        condicion: document.getElementById('fCondicion').value.toUpperCase().trim(),
+        sf: document.getElementById('fSF').value.toUpperCase().trim(),
+        pnp: document.getElementById('fPNP').value.toUpperCase().trim(),
+        escuela: document.getElementById('fEscuela').value.toUpperCase().trim(),
+        maestro: document.getElementById('fMaestro').value.toUpperCase().trim()
+      };
+
+      const editIdx = parseInt(document.getElementById('editIndex').value, 10);
+      if (editIdx >= 0 && editIdx < registros.length) {
+        registros[editIdx] = reg;
+      } else {
+        registros.push(reg);
+      }
+
+      guardarStorage();
+      limpiarFormulario();
+      renderTabla();
+    }
+
+    function limpiarFormulario() {
+      document.getElementById('editIndex').value = '-1';
+      document.getElementById('fGrado').value = '';
+      document.getElementById('fNombre').value = '';
+      document.getElementById('fCurp').value = '';
+      document.getElementById('fSexo').value = '';
+      document.getElementById('fDia').value = '';
+      document.getElementById('fMes').value = '';
+      document.getElementById('fAnio').value = '';
+      document.getElementById('fEdad').value = '';
+      document.getElementById('fF').value = '';
+      document.getElementById('fSF').value = '';
+      document.getElementById('fPNP').value = '';
+      procesarCurpFormulario();
+    }
+
+    function editarAlumno(idxReal) {
+      const r = registros[idxReal];
+      if (!r) return;
+      document.getElementById('filtroZona').value = r.zona;
+      actualizarSelectCentros();
+      document.getElementById('filtroClave').value = r.clave;
+      onCambioCentro();
+
+      document.getElementById('editIndex').value = idxReal;
+      document.getElementById('fNivel').value = r.nivel;
+      document.getElementById('fGrado').value = r.grado;
+      document.getElementById('fNombre').value = r.nombre;
+      document.getElementById('fCurp').value = r.curp;
+      document.getElementById('fCondicion').value = r.condicion;
+      document.getElementById('fEscuela').value = r.escuela;
+      document.getElementById('fMaestro').value = r.maestro;
+      document.getElementById('fF').value = r.f || '';
+      document.getElementById('fSF').value = r.sf || '';
+      document.getElementById('fPNP').value = r.pnp || '';
+      procesarCurpFormulario();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function eliminarAlumno(idxReal) {
+      if (!confirm('¿Eliminar este registro?')) return;
+      registros.splice(idxReal, 1);
+      guardarStorage();
+      renderTabla();
+    }
+
+    // ORDENAMIENTO OFICIAL (GRADO -> HOMBRES -> MUJERES -> ALFABÉTICO) Y NP INDEPENDIENTE POR ESCUELA
+    function obtenerRegistrosFiltradosYOrdenados() {
+      const fZona = document.getElementById('filtroZona').value;
+      const fClave = document.getElementById('filtroClave').value;
+      const fEscuela = document.getElementById('filtroEscuela').value;
+      const fMaestro = document.getElementById('filtroMaestro').value;
+      const q = (document.getElementById('busquedaTexto').value || '').toUpperCase().trim();
+
+      const filtrados = registros
+        .map((r, idx) => ({ ...r, _idx: idx }))
+        .filter(r => {
+          if (fZona && r.zona !== fZona) return false;
+          if (fClave && r.clave !== fClave) return false;
+          if (fEscuela && r.escuela !== fEscuela) return false;
+          if (fMaestro && r.maestro !== fMaestro) return false;
+          if (q && !r.nombre.includes(q) && !r.curp.includes(q)) return false;
+          return true;
+        });
+
+      filtrados.sort((a, b) => {
+        const cmpEsc = (a.escuela || '').localeCompare(b.escuela || '');
+        if (cmpEsc !== 0) return cmpEsc;
+        const cmpGrado = (a.grado || '').localeCompare(b.grado || '', 'es', { numeric: true });
+        if (cmpGrado !== 0) return cmpGrado;
+        if (a.sexo !== b.sexo) return a.sexo === 'H' ? -1 : 1;
+        return (a.nombre || '').localeCompare(b.nombre || '', 'es');
+      });
+
+      const contadoresEscuela = {};
+      return filtrados.map(r => {
+        const keyEsc = `${r.clave}__${r.escuela}`;
+        contadoresEscuela[keyEsc] = (contadoresEscuela[keyEsc] || 0) + 1;
+        return { ...r, np: contadoresEscuela[keyEsc] };
+      });
+    }
+
+    function renderTabla() {
+      const lista = obtenerRegistrosFiltradosYOrdenados();
+      const tbody = document.getElementById('tablaAlumnos');
+
+      document.getElementById('statTotal').textContent = lista.length;
+      document.getElementById('statHombres').textContent = lista.filter(x => x.sexo === 'H').length;
+      document.getElementById('statMujeres').textContent = lista.filter(x => x.sexo === 'M').length;
+      document.getElementById('statEscuelas').textContent = new Set(lista.map(x => x.escuela)).size;
+
+      if (!lista.length) {
+        tbody.innerHTML = `<tr><td colspan="17" class="py-10 text-center text-slate-400 text-xs">No hay registros en esta vista. Conecta tu Google Sheets, sube un CSV o agrega un alumno arriba.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = lista.map(r => `
+        <tr class="hover:bg-indigo-50/40 transition">
+          <td class="py-2 px-2 font-bold text-slate-700">${r.np}</td>
+          <td class="py-2 px-2 whitespace-nowrap">${r.zona}</td>
+          <td class="py-2 px-2 whitespace-nowrap font-medium">${r.centro}</td>
+          <td class="py-2 px-2 font-mono text-[11px]">${r.clave}</td>
+          <td class="py-2 px-2">${r.nivel}</td>
+          <td class="py-2 px-2 font-semibold">${r.grado}</td>
+          <td class="py-2 px-2 font-semibold text-slate-900">${r.nombre}</td>
+          <td class="py-2 px-2 font-mono text-[11px]">${r.curp}</td>
+          <td class="py-2 px-2 text-center font-bold ${r.sexo === 'H' ? 'text-blue-700' : 'text-pink-700'}">${r.sexo}</td>
+          <td class="py-2 px-2 text-center">${r.d}</td>
+          <td class="py-2 px-2 text-center">${r.m}</td>
+          <td class="py-2 px-2 text-center">${r.a}</td>
+          <td class="py-2 px-2 text-center font-extrabold text-emerald-700">${r.i}</td>
+          <td class="py-2 px-2 font-semibold">${r.condicion}</td>
+          <td class="py-2 px-2 max-w-[200px] truncate" title="${r.escuela}">${r.escuela}</td>
+          <td class="py-2 px-2 max-w-[180px] truncate" title="${r.maestro}">${r.maestro}</td>
+          <td class="py-2 px-2 text-right whitespace-nowrap">
+            <button onclick="editarAlumno(${r._idx})" class="text-indigo-600 hover:underline font-semibold mr-2">Editar</button>
+            <button onclick="eliminarAlumno(${r._idx})" class="text-rose-600 hover:underline font-semibold">Borrar</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // CONEXIÓN DIRECTA A GOOGLE SHEETS POR URL (SIN TOCAR APPS SCRIPT)
+    function abrirModalSheets() {
+      document.getElementById('modalSheets').classList.remove('hidden');
+      const savedUrl = localStorage.getItem('ee_sheets_url');
+      if (savedUrl) document.getElementById('inputSheetsUrl').value = savedUrl;
+    }
+    function cerrarModalSheets() {
+      document.getElementById('modalSheets').classList.add('hidden');
+    }
+
+    async function sincronizarGoogleSheets() {
+      const url = document.getElementById('inputSheetsUrl').value.trim();
+      const sheetName = document.getElementById('inputSheetName').value.trim() || 'CONCENTRADO';
+      const status = document.getElementById('sheetsStatus');
+
+      const match = url.match(/\/d\/([a-zA-Z0-9-_]+)/);
+      if (!match) {
+        status.textContent = 'Error: Pega una URL válida de Google Sheets (debe contener /d/ID_DEL_ARCHIVO/).';
+        return;
+      }
+
+      const sheetId = match[1];
+      localStorage.setItem('ee_sheets_url', url);
+      status.textContent = 'Sincronizando registros desde Google Sheets...';
+
+      try {
+        const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+        const resp = await fetch(csvUrl);
+        if (!resp.ok) throw new Error('No se pudo leer la hoja. Verifica que esté compartida como "Cualquier persona con el enlace -> Lector".');
+        const csvText = await resp.text();
+        cargarDesdeTextoCSV(csvText);
+        status.textContent = `¡Listo! Se sincronizaron ${registros.length} alumnos desde "${sheetName}".`;
+      } catch (err) {
+        status.textContent = 'Error: ' + err.message;
+      }
+    }
+
+    function importarCSVLocal(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        cargarDesdeTextoCSV(e.target.result);
+        alert(`Se cargaron ${registros.length} registros correctamente.`);
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let cur = '', inQuotes = false, row = [];
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (ch === '"' && inQuotes && next === '"') { cur += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === ',' && !inQuotes) { row.push(cur); cur = ''; }
+        else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+          if (ch === '\r' && next === '\n') i++;
+          row.push(cur); rows.push(row); row = []; cur = '';
+        } else { cur += ch; }
+      }
+      if (cur || row.length) { row.push(cur); rows.push(row); }
+      return rows;
+    }
+
+    function cargarDesdeTextoCSV(csvText) {
+      const rows = parseCSV(csvText);
+      if (rows.length < 2) return;
+      const headers = rows[0].map(h => h.trim().toUpperCase());
+      const idxOf = (names) => headers.findIndex(h => names.includes(h));
+
+      const iZona = idxOf(['ZONA']);
+      const iCentro = idxOf(['CENTRO']);
+      const iClave = idxOf(['CLAVE']);
+      const iNivel = idxOf(['NIVEL']);
+      const iGrado = idxOf(['GRADO/TALLER', 'GRADO']);
+      const iNombre = idxOf(['NOMBRE DEL ALUMNO']);
+      const iCurp = idxOf(['CURP']);
+      const iSexo = idxOf(['SEXO']);
+      const iD = idxOf(['D']);
+      const iM = idxOf(['M']);
+      const iA = idxOf(['A']);
+      const iI = idxOf(['I']);
+      const iF = idxOf(['F']);
+      const iCond = idxOf(['CONDICIÓN', 'CONDICION']);
+      const iSF = idxOf(['S.F', 'S.F.']);
+      const iPNP = idxOf(['P/NP']);
+      const iEsc = idxOf(['NOMBRE DE LA ESCUELA']);
+      const iMae = idxOf(['MAESTRO (A) DE APOYO', 'NOMBRE MAESTRO QUE ATIENDE']);
+
+      const corte = document.getElementById('fechaCorte').value;
+      const nuevos = [];
+
+      for (let r = 1; r < rows.length; r++) {
+        const cols = rows[r];
+        const nombre = (cols[iNombre] || '').trim().toUpperCase();
+        const clave = (cols[iClave] || '').trim().toUpperCase();
+        if (!nombre || !clave) continue;
+
+        const curp = (cols[iCurp] || '').trim().toUpperCase();
+        const info = analizarCurp(curp, corte);
+
+        nuevos.push({
+          zona: (cols[iZona] || '').trim().toUpperCase(),
+          centro: (cols[iCentro] || '').trim().toUpperCase(),
+          clave: clave,
+          nivel: (cols[iNivel] || '').trim().toUpperCase(),
+          grado: (cols[iGrado] || '').trim().toUpperCase(),
+          nombre: nombre,
+          curp: curp,
+          sexo: info.sexo || (cols[iSexo] || '').trim().toUpperCase(),
+          d: info.dia || (cols[iD] || '').trim(),
+          m: info.mes || (cols[iM] || '').trim(),
+          a: info.anio || (cols[iA] || '').trim(),
+          i: info.edad || (cols[iI] || '').trim(),
+          f: (cols[iF] || '').trim().toUpperCase(),
+          condicion: (cols[iCond] || '').trim().toUpperCase(),
+          sf: (cols[iSF] || '').trim().toUpperCase(),
+          pnp: (cols[iPNP] || '').trim().toUpperCase(),
+          escuela: (cols[iEsc] || '').trim().toUpperCase(),
+          maestro: (cols[iMae] || '').trim().toUpperCase()
+        });
+      }
+
+      if (nuevos.length) {
+        registros = nuevos;
+        guardarStorage();
+        renderTabla();
+      }
+    }
+
+    // GESTIÓN DE PLANTILLA POR CENTRO (MAESTROS Y ESCUELAS)
+    function abrirModalPlantilla() {
+      const clave = document.getElementById('filtroClave').value;
+      if (!clave || !catalogo[clave]) return;
+      document.getElementById('plantillaCentroLabel').textContent = `${catalogo[clave].centro} (${clave}) · ${catalogo[clave].zona}`;
+      renderListasPlantilla(clave);
+      document.getElementById('modalPlantilla').classList.remove('hidden');
+    }
+    function cerrarModalPlantilla() {
+      document.getElementById('modalPlantilla').classList.add('hidden');
+      onCambioCentro();
+    }
+
+    function renderListasPlantilla(clave) {
+      const info = catalogo[clave];
+      document.getElementById('listaMaestrosCentro').innerHTML = info.maestros.map((m, idx) => `
+        <li class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+          <span class="truncate pr-2">${m}</span>
+          <button onclick="eliminarMaestroCentro(${idx})" class="text-rose-600 font-bold hover:underline">Quitar</button>
+        </li>
+      `).join('');
+
+      document.getElementById('listaEscuelasCentro').innerHTML = info.escuelas.map((e, idx) => `
+        <li class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+          <span class="truncate pr-2">${e}</span>
+          <button onclick="eliminarEscuelaCentro(${idx})" class="text-rose-600 font-bold hover:underline">Quitar</button>
+        </li>
+      `).join('');
+    }
+
+    function agregarMaestroCentro() {
+      const clave = document.getElementById('filtroClave').value;
+      const val = document.getElementById('nuevoMaestroInput').value.trim().toUpperCase();
+      if (!clave || !val) return;
+      if (!catalogo[clave].maestros.includes(val)) {
+        catalogo[clave].maestros.push(val);
+        catalogo[clave].maestros.sort();
+        guardarStorage();
+      }
+      document.getElementById('nuevoMaestroInput').value = '';
+      renderListasPlantilla(clave);
+    }
+
+    function eliminarMaestroCentro(idx) {
+      const clave = document.getElementById('filtroClave').value;
+      catalogo[clave].maestros.splice(idx, 1);
+      guardarStorage();
+      renderListasPlantilla(clave);
+    }
+
+    function agregarEscuelaCentro() {
+      const clave = document.getElementById('filtroClave').value;
+      const val = document.getElementById('nuevaEscuelaInput').value.trim().toUpperCase();
+      if (!clave || !val) return;
+      if (!catalogo[clave].escuelas.includes(val)) {
+        catalogo[clave].escuelas.push(val);
+        catalogo[clave].escuelas.sort();
+        guardarStorage();
+      }
+      document.getElementById('nuevaEscuelaInput').value = '';
+      renderListasPlantilla(clave);
+    }
+
+    function eliminarEscuelaCentro(idx) {
+      const clave = document.getElementById('filtroClave').value;
+      catalogo[clave].escuelas.splice(idx, 1);
+      guardarStorage();
+      renderListasPlantilla(clave);
+    }
+
+    // EXPORTACIÓN EXCEL OFICIAL DE 19 COLUMNAS (A - S)
+    async function exportarExcel19() {
+      const lista = obtenerRegistrosFiltradosYOrdenados();
+      if (!lista.length) {
+        alert('No hay registros en la vista actual para exportar.');
+        return;
+      }
+
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('CONCENTRADO');
+
+      const headers = [
+        'NP', 'Zona', 'Centro', 'Clave', 'Nivel', 'Grado/Taller',
+        'Nombre del alumno', 'CURP', 'Sexo', 'D', 'M', 'A', 'I', 'F',
+        'Condición', 'S.F', 'P/NP', 'NOMBRE DE LA ESCUELA', 'MAESTRO (A) DE APOYO'
+      ];
+
+      const headerRow = ws.addRow(headers);
+      headerRow.eachCell(cell => {
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      });
+
+      lista.forEach(r => {
+        ws.addRow([
+          r.np, r.zona, r.centro, r.clave, r.nivel, r.grado,
+          r.nombre, r.curp, r.sexo, r.d, r.m, r.a, r.i, r.f || '',
+          r.condicion, r.sf || '', r.pnp || '', r.escuela, r.maestro
+        ]);
+      });
+
+      ws.columns.forEach(col => { col.width = 18; });
+      ws.getColumn(1).width = 6;
+      ws.getColumn(7).width = 36;
+      ws.getColumn(8).width = 22;
+      ws.getColumn(9).width = 7;
+      ws.getColumn(10).width = 6;
+      ws.getColumn(11).width = 6;
+      ws.getColumn(12).width = 8;
+      ws.getColumn(13).width = 6;
+      ws.getColumn(18).width = 36;
+      ws.getColumn(19).width = 32;
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      const clave = document.getElementById('filtroClave').value || 'REGIONAL';
+      link.download = `CONTROL_ESCOLAR_${clave}.xlsx`;
+      link.click();
+    }
+
+    initSelectores();
+    renderTabla();
+  </script>
+</body>
+</html>
